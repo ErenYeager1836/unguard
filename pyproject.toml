@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "unguard"
+dynamic = ["version"]
+description = "Security mutation testing: remove your security controls and see whether your tests notice"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = []
+keywords = ["security", "mutation-testing", "appsec", "testing", "authorization", "test-quality"]
+classifiers = ["Programming Language :: Python :: 3", "Topic :: Security", "Topic :: Software Development :: Testing"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+unguard = "unguard.cli:main"
+
+[tool.hatch.version]
+path = "src/unguard/__init__.py"
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = ["examples"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
