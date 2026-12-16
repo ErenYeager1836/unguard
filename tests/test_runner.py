@@ -11,6 +11,8 @@ from unguard.runner import BaselineFailed, collect_sources, is_test_path, run
 
 DEMO = Path(__file__).parent.parent / "examples" / "demo_app"
 UNITTEST = [sys.executable, "-m", "unittest", "discover", "-s", "tests"]
+TRACING = sys.version_info >= (3, 12)  # sys.monitoring: needed to tell reached from unreached
+needs_tracing = pytest.mark.skipif(not TRACING, reason="line tracing needs Python 3.12+")
 
 
 @pytest.fixture(scope="module")
@@ -41,6 +43,7 @@ def test_tested_controls_are_killed(demo):
     assert secure and secure[0].status == "killed"
 
 
+@needs_tracing
 def test_survivors_are_split_into_unasserted_and_unreached(demo):
     # tests call delete_user() as an admin, so the decorator's effect path runs but nothing checks it
     deco = where(demo, "delete_user", "remove-auth-decorator")
@@ -117,6 +120,7 @@ def test_sampling_is_deterministic(tmp_path):
     assert [r.mutant.id for r in a.results] == [r.mutant.id for r in b.results] and len(a.results) == 5
 
 
+@needs_tracing
 def test_tests_that_import_an_installed_copy_are_flagged(tmp_path):
     # the tests load the module by absolute path, so the project copy is never imported
     proj = make_project(tmp_path, "def f(u):\n    if not u:\n        raise PermissionError()\n", "")
@@ -156,7 +160,11 @@ CMD = "python -m unittest discover -s tests"
 def test_cli_text_json_sarif(tmp_path, capsys):
     assert main([str(DEMO), "--test-cmd", CMD, "--no-color", "-j", "2"]) == 0
     out = capsys.readouterr().out
-    assert "Security mutation score: 33%" in out and "UNASSERTED" in out and "UNREACHED" in out
+    assert "Security mutation score: 33%" in out
+    if TRACING:
+        assert "UNASSERTED" in out and "UNREACHED" in out
+    else:
+        assert "UNASSERTED" not in out and "SURVIVED" in out
 
     assert main([str(DEMO), "--test-cmd", CMD, "-f", "json", "-j", "2"]) == 0
     data = json.loads(capsys.readouterr().out)
@@ -166,7 +174,8 @@ def test_cli_text_json_sarif(tmp_path, capsys):
     assert main([str(DEMO), "--test-cmd", CMD, "-f", "sarif", "-o", str(sarif), "-j", "2"]) == 0
     doc = json.loads(sarif.read_text())
     assert doc["version"] == "2.1.0" and len(doc["runs"][0]["results"]) == 8
-    assert {r["properties"]["reach"] for r in doc["runs"][0]["results"]} == {"reached", "unreached"}
+    expected = {"reached", "unreached"} if TRACING else {"unknown"}
+    assert {r["properties"]["reach"] for r in doc["runs"][0]["results"]} == expected
 
 
 def test_cli_min_score_gate_and_errors(capsys):
@@ -198,3 +207,10 @@ def test_cli_sarif_out_writes_a_second_report_from_one_run(tmp_path, capsys):
     assert "Security mutation score: 33%" in text  # the normal text report still goes to stdout
     doc = json.loads(sarif.read_text())
     assert doc["version"] == "2.1.0" and len(doc["runs"][0]["results"]) == 8
+
+
+@pytest.mark.skipif(TRACING, reason="only meaningful where line tracing is unavailable")
+def test_without_line_tracing_everything_still_runs_but_reach_is_unknown(demo):
+    assert demo.killed == 4 and len(demo.results) == 12
+    assert {r.reach for r in demo.results} == {"unknown"}
+    assert any("line tracing needs Python 3.12+" in w for w in demo.warnings)
