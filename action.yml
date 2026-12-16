@@ -1,0 +1,82 @@
+name: unguard Security Mutation Testing
+description: "Remove your auth checks, guards and sanitizers and see whether your tests notice. SARIF for code scanning."
+author: ErenYeager1836
+branding:
+  icon: shield-off
+  color: red
+
+inputs:
+  test-command:
+    description: Command that runs your tests and exits non-zero on failure, for example "python -m pytest -x -q". Install your dependencies and Python first.
+    required: true
+  path:
+    description: Project root
+    default: "."
+  scope:
+    description: Only mutate these files or directories (space-separated, relative to the project); empty means everything
+    default: ""
+  operators:
+    description: Only run these operators (comma-separated); empty means all
+    default: ""
+  min-score:
+    description: Fail the job when the security mutation score is below this percentage; empty never fails on the score
+    default: ""
+  workers:
+    description: Parallel test runs, each in its own project copy; empty means 4
+    default: ""
+  upload-sarif:
+    description: Upload surviving mutants to GitHub code scanning; needs the security-events write permission ("true" or "false")
+    default: "true"
+
+outputs:
+  sarif-file:
+    description: Path of the SARIF report
+    value: ${{ steps.run.outputs.sarif-file }}
+  exit-code:
+    description: Exit code of unguard (0 ok, 1 score below min-score, 2 error)
+    value: ${{ steps.run.outputs.exit }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install unguard
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: python -m pip install "$ACTION_PATH"
+    - name: Run unguard
+      id: run
+      shell: bash
+      env:
+        UG_CMD: ${{ inputs.test-command }}
+        UG_PATH: ${{ inputs.path }}
+        UG_SCOPE: ${{ inputs.scope }}
+        UG_OPS: ${{ inputs.operators }}
+        UG_MIN: ${{ inputs.min-score }}
+        UG_WORKERS: ${{ inputs.workers }}
+      run: |
+        set +e
+        flags=()
+        for p in $UG_SCOPE; do flags+=(--path "$p"); done
+        [ -n "$UG_OPS" ] && flags+=(--operators "$UG_OPS")
+        [ -n "$UG_MIN" ] && flags+=(--min-score "$UG_MIN")
+        [ -n "$UG_WORKERS" ] && flags+=(-j "$UG_WORKERS")
+        sarif="$RUNNER_TEMP/unguard.sarif"
+        unguard "${flags[@]}" --no-color --sarif-out "$sarif" --test-cmd "$UG_CMD" "$UG_PATH"
+        code=$?
+        echo "exit=$code" >> "$GITHUB_OUTPUT"
+        echo "sarif-file=$sarif" >> "$GITHUB_OUTPUT"
+    - name: Upload SARIF
+      if: inputs.upload-sarif == 'true' && steps.run.outputs.exit != '2'
+      uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
+      with:
+        sarif_file: ${{ steps.run.outputs.sarif-file }}
+        category: unguard
+    - name: Fail the job
+      if: steps.run.outputs.exit != '0'
+      shell: bash
+      env:
+        UNGUARD_EXIT: ${{ steps.run.outputs.exit }}
+      run: |
+        echo "::error::unguard exited with code $UNGUARD_EXIT"
+        exit 1

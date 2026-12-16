@@ -189,3 +189,12 @@ def test_cli_operator_filter(capsys):
 def test_copy_fixture_is_isolated(tmp_path):
     shutil.copytree(DEMO, tmp_path / "d")
     assert run(tmp_path / "d", UNITTEST, workers=1, operators={"bypass-credential-check"}).killed == 1
+
+
+def test_cli_sarif_out_writes_a_second_report_from_one_run(tmp_path, capsys):
+    sarif = tmp_path / "extra.sarif"
+    assert main([str(DEMO), "--test-cmd", CMD, "--no-color", "-j", "2", "--sarif-out", str(sarif)]) == 0
+    text = capsys.readouterr().out
+    assert "Security mutation score: 33%" in text  # the normal text report still goes to stdout
+    doc = json.loads(sarif.read_text())
+    assert doc["version"] == "2.1.0" and len(doc["runs"][0]["results"]) == 8

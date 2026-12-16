@@ -120,6 +120,43 @@ Running against `secure-api` also exposed three blind spots in the first version
 and rate-limit checks that raise 429 instead of 401/403). All three are now covered and have tests.
 
 
+## GitHub Action
+
+```yaml
+permissions:
+  contents: read
+  security-events: write   # lets the action upload findings to code scanning
+
+jobs:
+  unguard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -e ".[test]"        # whatever your tests need
+      - uses: ErenYeager1836/unguard@v0
+        with:
+          test-command: python -m pytest -x -q
+          min-score: 70
+```
+
+Set up Python and install your dependencies first; the action runs your tests with the `python`
+on the PATH. Surviving mutants appear in **Security > Code scanning**, one alert per untested control.
+
+| Input | Default | Purpose |
+|---|---|---|
+| `test-command` | required | Command that runs your tests and exits non-zero on failure |
+| `path` | `.` | Project root |
+| `scope` | | Only mutate these files or directories (space-separated) |
+| `operators` | | Only run these operators (comma-separated) |
+| `min-score` | | Fail the job below this security mutation score (percent) |
+| `workers` | 4 | Parallel test runs |
+| `upload-sarif` | `true` | Upload to code scanning (needs `security-events: write`) |
+
+Outputs: `sarif-file` and `exit-code`. A mutation run costs about `mutants x suite time / workers`,
+so scope it with `scope` and `operators` on large projects.
+
 ## How it works
 
 1. **Find controls.** Each file is parsed with `ast`; the operators match controls by structure and

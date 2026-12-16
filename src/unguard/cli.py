@@ -34,6 +34,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--seed", type=int, default=0, help="seed for --max-mutants (default: 0)")
     p.add_argument("-f", "--format", choices=["text", "json", "sarif"], default="text")
     p.add_argument("-o", "--output", help="write the report to a file")
+    p.add_argument("--sarif-out", metavar="FILE",
+                   help="also write a SARIF report to FILE (from the same run, so the suite runs once)")
     p.add_argument("--show-killed", action="store_true", help="also list mutants the tests caught")
     p.add_argument("--min-score", type=float, metavar="PCT",
                    help="exit 1 if the security mutation score is below PCT")
@@ -92,6 +94,9 @@ def main(argv: list[str] | None = None) -> int:
         Path(args.output).write_text(out, encoding="utf-8")
     else:
         sys.stdout.write(out)
+
+    if args.sarif_out:
+        Path(args.sarif_out).write_text(render_sarif(summary), encoding="utf-8")
 
     if args.min_score is not None and summary.score is not None and summary.score < args.min_score:
         return 1
